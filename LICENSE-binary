@@ -330,21 +330,21 @@ org.apache.httpcomponents:httpcore:4.4.13
 org.apache.httpcomponents.client5:httpclient5:5.5
 org.apache.httpcomponents.core5:httpcore5:5.5
 org.apache.kafka:kafka-clients:3.9.2
-org.apache.kerby:kerb-admin:2.0.3
-org.apache.kerby:kerb-client:2.0.3
-org.apache.kerby:kerb-common:2.0.3
-org.apache.kerby:kerb-core:2.0.3
-org.apache.kerby:kerb-crypto:2.0.3
-org.apache.kerby:kerb-identity:2.0.3
-org.apache.kerby:kerb-server:2.0.3
-org.apache.kerby:kerb-simplekdc:2.0.3
-org.apache.kerby:kerb-util:2.0.3
-org.apache.kerby:kerby-asn1:2.0.3
-org.apache.kerby:kerby-config:2.0.3
-org.apache.kerby:kerby-pkix:2.0.3
-org.apache.kerby:kerby-util:2.0.3
-org.apache.kerby:kerby-xdr:2.0.3
-org.apache.kerby:token-provider:2.0.3
+org.apache.kerby:kerb-admin:2.1.2
+org.apache.kerby:kerb-client:2.1.2
+org.apache.kerby:kerb-common:2.1.2
+org.apache.kerby:kerb-core:2.1.2
+org.apache.kerby:kerb-crypto:2.1.2
+org.apache.kerby:kerb-identity:2.1.2
+org.apache.kerby:kerb-server:2.1.2
+org.apache.kerby:kerb-simplekdc:2.1.2
+org.apache.kerby:kerb-util:2.1.2
+org.apache.kerby:kerby-asn1:2.1.2
+org.apache.kerby:kerby-config:2.1.2
+org.apache.kerby:kerby-pkix:2.1.2
+org.apache.kerby:kerby-util:2.1.2
+org.apache.kerby:kerby-xdr:2.1.2
+org.apache.kerby:token-provider:2.1.2
 org.apache.sshd:sshd-common:2.11.0
 org.apache.sshd:sshd-core:2.11.0
 org.apache.sshd:sshd-sftp:2.11.0
@@ -444,7 +444,7 @@ hadoop-yarn-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-nodemanage
 bootstrap v3.3.6
 broccoli-asset-rev v2.4.2
 broccoli-funnel v1.0.1
-cos_api-bundle-5.6.19.jar
+cos_api-5.6.269.jar
 datatables v1.11.5
 em-helpers v0.5.13
 em-table v0.1.6
