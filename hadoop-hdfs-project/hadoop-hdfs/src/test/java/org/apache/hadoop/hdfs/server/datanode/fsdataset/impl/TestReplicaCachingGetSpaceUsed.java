@@ -17,7 +17,6 @@
  */
 package org.apache.hadoop.hdfs.server.datanode.fsdataset.impl;
 
-import org.apache.commons.lang.math.RandomUtils;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.CachingGetSpaceUsed;
 import org.apache.hadoop.fs.FSDataOutputStream;
@@ -41,6 +40,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.apache.hadoop.fs.CommonConfigurationKeysPublic.FS_DU_INTERVAL_KEY;
 import static org.apache.hadoop.test.PlatformAssumptions.assumeNotWindows;
@@ -184,7 +184,7 @@ public class TestReplicaCachingGetSpaceUsed {
       FSDataOutputStream os = null;
       while (shouldRun) {
         try {
-          int id = RandomUtils.nextInt();
+          int id = ThreadLocalRandom.current().nextInt();
           os = fs.create(new Path("/testFsDatasetImplDeepCopyReplica/" + id));
           byte[] bytes = new byte[2048];
           InputStream is = new ByteArrayInputStream(bytes);
