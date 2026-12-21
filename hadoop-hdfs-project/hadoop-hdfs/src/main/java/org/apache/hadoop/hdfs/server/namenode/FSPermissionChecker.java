@@ -239,6 +239,15 @@ public class FSPermissionChecker implements AccessControlEnforcer {
             elapsedMs -> checkAccessControlEnforcerSlowness(elapsedMs,
                 e, true, context));
       }
+
+      @Override
+      public void denyUserAccess(AuthorizationContext context,
+          String errorMessage) throws AccessControlException {
+        runCheckPermission(
+            () -> e.denyUserAccess(context, errorMessage),
+            elapsedMs -> checkAccessControlEnforcerSlowness(elapsedMs,
+                e, false, context));
+      }
     };
   }
 
@@ -308,6 +317,8 @@ public class FSPermissionChecker implements AccessControlEnforcer {
     }
     getAccessControlEnforcer().denyUserAccess(
         getAuthorizationContextForSuperUser(path), errorMessage);
+    // Enforce the denial even if the external enforcer returns after auditing.
+    throw new AccessControlException(errorMessage);
   }
 
   /**
