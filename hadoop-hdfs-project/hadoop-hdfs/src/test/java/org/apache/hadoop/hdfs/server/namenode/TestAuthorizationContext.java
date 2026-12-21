@@ -18,14 +18,18 @@
 package org.apache.hadoop.hdfs.server.namenode;
 
 import org.apache.hadoop.ipc.CallerContext;
+import org.apache.hadoop.security.AccessControlException;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 
 import static junit.framework.TestCase.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -160,5 +164,29 @@ public class TestAuthorizationContext {
     // the AuthorizationContext.equals() method is override to always return
     // true as long as it is compared with another AuthorizationContext object.
     verify(mockEnforcer).checkPermissionWithContext(context);
+  }
+
+  @Test
+  public void testDenyUserAccess() throws IOException {
+    INodeAttributeProvider.AccessControlEnforcer
+        mockEnforcer = mock(INodeAttributeProvider.AccessControlEnforcer.class);
+    INodeAttributeProvider mockINodeAttributeProvider =
+        mock(INodeAttributeProvider.class);
+    when(mockINodeAttributeProvider.getExternalAccessControlEnforcer(any())).
+        thenReturn(mockEnforcer);
+    FSPermissionChecker checker = new FSPermissionChecker(
+        fsOwner, superGroup, ugi, mockINodeAttributeProvider, true, 0);
+    String deniedPath = "/protected";
+    String errorMessage = "Access denied";
+
+    AccessControlException exception = assertThrows(AccessControlException.class,
+        () -> checker.denyUserAccess(deniedPath, errorMessage));
+    assertEquals(errorMessage, exception.getMessage());
+
+    ArgumentCaptor<INodeAttributeProvider.AuthorizationContext> context =
+        ArgumentCaptor.forClass(INodeAttributeProvider.AuthorizationContext.class);
+    verify(mockEnforcer).denyUserAccess(context.capture(), eq(errorMessage));
+    assertEquals(deniedPath, context.getValue().getPath());
+    assertEquals(ugi, context.getValue().getCallerUgi());
   }
 }
