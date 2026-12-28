@@ -19,6 +19,7 @@ package org.apache.hadoop.security.alias;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -27,6 +28,8 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
@@ -40,6 +43,10 @@ public class TestCredShell {
   private final ByteArrayOutputStream outContent = new ByteArrayOutputStream();
   private final ByteArrayOutputStream errContent = new ByteArrayOutputStream();
   private static final File tmpDir = GenericTestUtils.getTestDir("creds");
+  private static final String ENV_VAR = "RANGER_TEST_SECRET";
+  private static final String DOTTED_ALIAS = "kyuubi.jdbc.password";
+  private static final String NORMALIZED_VAR = "KYUUBI_JDBC_PASSWORD";
+  private static final String NORMALIZED_VALUE = "from-normalized-env";
 
   /* The default JCEKS provider - for testing purposes */
   private String jceksProvider;
@@ -148,7 +155,44 @@ public class TestCredShell {
     assertTrue(outContent.toString().contains(
         CredentialShell.NO_VALID_PROVIDERS));
   }
-  
+
+  @Test
+  public void testEnvProviderOnlyConfig() throws Exception {
+    String[] args1 = {"list"};
+    int rc = 0;
+    CredentialShell cs = new CredentialShell();
+    Configuration config = new Configuration();
+    config.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "env:///");
+    cs.setConf(config);
+    rc = cs.run(args1);
+    assertEquals(1, rc);
+    assertTrue(outContent.toString().contains(CredentialShell.NO_VALID_PROVIDERS));
+  }
+
+  @Test
+  public void testEnvProviderListIsEmpty() throws Exception {
+    String[] args1 = {"list", "-provider", "env:///"};
+    int rc = 0;
+    CredentialShell cs = new CredentialShell();
+    cs.setConf(new Configuration());
+    rc = cs.run(args1);
+    assertEquals(outContent.toString(), 0, rc);
+    assertFalse(outContent.toString().contains(ENV_VAR));
+    assertFalse(outContent.toString().contains("PATH"));
+  }
+
+  @Test
+  public void testEnvProviderIsReadOnly() throws Exception {
+    String[] args1 = {"create", "credential1", "-value", "v", "-provider",
+        "env:///"};
+    int rc = 0;
+    CredentialShell cs = new CredentialShell();
+    cs.setConf(new Configuration());
+    rc = cs.run(args1);
+    assertNotEquals(outContent.toString(), 0, rc);
+    assertTrue(outContent.toString().contains("credential1 has NOT been created"));
+  }
+
   @Test
   public void testPromptForCredentialWithEmptyPasswd() throws Exception {
     String[] args1 = {"create", "credential1", "-provider",
@@ -308,5 +352,37 @@ public class TestCredShell {
     rc = cs.run(args1);
     assertEquals(outContent.toString(), 0, rc);
     assertTrue(outContent.toString().contains("Usage"));
+  }
+
+  /**
+   * The shell reads the environment of the JVM that runs it, which a test
+   * cannot modify, so the check command runs in a child JVM
+   * ({@link EnvCredentialProviderCredShellProbe}, launched by
+   * {@link EnvCredentialProviderProbeRunner}) whose environment holds a
+   * synthetic value for the normalised name, while the dotted alias itself
+   * and any ambient value of the normalised name are removed. The runner
+   * asserts the exit code of the child; the output below names the outcome
+   * of the match without the value.
+   */
+  @Test
+  public void testEnvProviderCheckWithNormalizationKnob() throws Exception {
+    String output = EnvCredentialProviderProbeRunner.run(
+        EnvCredentialProviderCredShellProbe.class,
+        List.of("true", DOTTED_ALIAS, NORMALIZED_VALUE),
+        Set.of(DOTTED_ALIAS, NORMALIZED_VAR),
+        Map.of(NORMALIZED_VAR, NORMALIZED_VALUE));
+    assertTrue("child output: " + output,
+        output.contains("Password match success for " + DOTTED_ALIAS + "."));
+  }
+
+  @Test
+  public void testEnvProviderCheckWithoutNormalizationKnob() throws Exception {
+    String output = EnvCredentialProviderProbeRunner.run(
+        EnvCredentialProviderCredShellProbe.class,
+        List.of("false", DOTTED_ALIAS, NORMALIZED_VALUE),
+        Set.of(DOTTED_ALIAS, NORMALIZED_VAR),
+        Map.of(NORMALIZED_VAR, NORMALIZED_VALUE));
+    assertTrue("child output: " + output,
+        output.contains("Password match failed for " + DOTTED_ALIAS + "."));
   }
 }

@@ -401,6 +401,27 @@
 </property>
 
 <property>
+  <name>hadoop.security.credential.provider.env.normalize-alias</name>
+  <value>false</value>
+  <description>
+    Whether the env:// credential provider may try one normalised name after
+    the alias itself yielded no value. The alias is looked up as the exact
+    name of an environment variable first; only when that variable is unset,
+    empty or whitespace-only is the normalised name read. The normalisation
+    replaces dots and hyphens by underscores without collapsing, uppercases
+    ASCII letters and passes digits and underscores through unchanged, so
+    that kyuubi.jdbc.password also resolves from KYUUBI_JDBC_PASSWORD; an
+    alias with any other character, or that does not normalise to a name
+    matching [A-Z_][A-Z0-9_]*, is never looked up a second time. Aliases that
+    differ only in their separators, such as kyuubi.jdbc.password and
+    kyuubi_jdbc.password, normalise to the same variable and collide. The
+    precedence is within one provider call, so with a path such as
+    env://,jceks://file/tmp/credstore.jceks the normalised environment
+    variable wins over an exact entry of the store.
+  </description>
+</property>
+
+<property>
   <name>hadoop.security.credstore.java-keystore-provider.password-file</name>
   <value></value>
   <description>

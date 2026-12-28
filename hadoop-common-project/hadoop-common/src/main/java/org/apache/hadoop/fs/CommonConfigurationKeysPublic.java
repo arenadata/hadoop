@@ -1002,6 +1002,16 @@ public class CommonConfigurationKeysPublic {
    * <a href="{@docRoot}/../hadoop-project-dist/hadoop-common/core-default.xml">
    * core-default.xml</a>
    */
+  public static final String HADOOP_SECURITY_CREDENTIAL_PROVIDER_ENV_NORMALIZE_ALIAS =
+      "hadoop.security.credential.provider.env.normalize-alias";
+  public static final boolean
+      HADOOP_SECURITY_CREDENTIAL_PROVIDER_ENV_NORMALIZE_ALIAS_DEFAULT = false;
+
+  /**
+   * @see
+   * <a href="{@docRoot}/../hadoop-project-dist/hadoop-common/core-default.xml">
+   * core-default.xml</a>
+   */
   public static final String  HADOOP_SECURITY_CREDENTIAL_PASSWORD_FILE_KEY =
       "hadoop.security.credstore.java-keystore-provider.password-file";
 

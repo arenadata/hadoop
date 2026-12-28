@@ -20,6 +20,7 @@ package org.apache.hadoop.security.alias;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Random;
 
@@ -44,9 +45,12 @@ import org.slf4j.LoggerFactory;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class TestCredentialProviderFactory {
   public static final Logger LOG =
@@ -322,10 +326,127 @@ public class TestCredentialProviderFactory {
   }
 
   @Test
+  public void testExcludeIncompatibleProvidersKeepsBareScheme() throws Exception {
+    Configuration conf = new Configuration(false);
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH,
+        "jceks://file/tmp/test.jceks,user://");
+    Configuration filtered =
+        ProviderUtils.excludeIncompatibleCredentialProviders(conf, LocalFileSystem.class);
+    assertEquals("user://",
+        filtered.get(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH));
+    assertEquals("jceks://file/tmp/test.jceks,user://",
+        conf.get(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH));
+  }
+
+  @Test
   public void testAddDelegationTokensWithoutProviders() throws Exception {
     Credentials creds = new Credentials();
     assertEquals(0, CredentialProviderFactory.addDelegationTokens(
         new Configuration(), "yarn", creds).size());
     assertEquals(0, creds.numberOfTokens());
+  }
+
+  @Test
+  public void testParseProviderUriKeepsValidUri() throws Exception {
+    assertEquals(new URI("jceks://file/tmp/test.jceks"),
+        CredentialProviderFactory.parseProviderUri("jceks://file/tmp/test.jceks"));
+  }
+
+  @Test
+  public void testParseProviderUriNormalizesBareScheme() throws Exception {
+    assertEquals(new URI("x:///"), CredentialProviderFactory.parseProviderUri("x://"));
+    assertEquals(new URI("x:///"), CredentialProviderFactory.parseProviderUri("x:///"));
+  }
+
+  @Test
+  public void testParseProviderUriRejectsMalformed() {
+    assertThrows(URISyntaxException.class,
+        () -> CredentialProviderFactory.parseProviderUri(" env://"));
+    assertThrows(URISyntaxException.class,
+        () -> CredentialProviderFactory.parseProviderUri("env:// "));
+    assertThrows(URISyntaxException.class,
+        () -> CredentialProviderFactory.parseProviderUri("env:"));
+    assertThrows(URISyntaxException.class,
+        () -> CredentialProviderFactory.parseProviderUri("unkn@own:/x/y"));
+  }
+
+  @Test
+  public void testBareSchemeIsUnknownFactory() throws Exception {
+    Configuration conf = new Configuration();
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "x://");
+    try {
+      CredentialProviderFactory.getProviders(conf);
+      fail("should throw!");
+    } catch (IOException e) {
+      assertEquals("No CredentialProviderFactory for x:/// in " +
+          CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, e.getMessage());
+    }
+  }
+
+  @Test
+  public void testBareUserSchemeResolvesLikeUserProvider() throws Exception {
+    Configuration conf = new Configuration();
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "user://");
+    List<CredentialProvider> providers = CredentialProviderFactory.getProviders(conf);
+    assertEquals(1, providers.size());
+    assertTrue(providers.get(0) instanceof UserProvider);
+    assertEquals("user:///", providers.get(0).toString());
+  }
+
+  @Test
+  public void testBareSchemeDoesNotMaskSyntaxError() throws Exception {
+    Configuration conf = new Configuration();
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, " env://");
+    try {
+      CredentialProviderFactory.getProviders(conf);
+      fail("should throw!");
+    } catch (IOException e) {
+      assertEquals("Bad configuration of " +
+          CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH + " at  env://",
+          e.getMessage());
+      assertTrue(e.getCause() instanceof URISyntaxException);
+    }
+  }
+
+  @Test
+  public void testEnvProviderFactoryAcceptsBothForms() throws Exception {
+    for (String path : new String[] {"env://", "env:///"}) {
+      Configuration conf = new Configuration(false);
+      conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, path);
+      List<CredentialProvider> providers = CredentialProviderFactory.getProviders(conf);
+      assertEquals(1, providers.size());
+      assertTrue(providers.get(0) instanceof EnvironmentVariableCredentialProvider);
+      assertEquals("env:///", providers.get(0).toString());
+      assertNull(providers.get(0).getCredentialEntry("no.such.ranger.env.var"));
+    }
+  }
+
+  @Test
+  public void testEnvProviderRejectsMalformedUri() {
+    for (String path : new String[] {"env://foo", "env:/", "env:///x",
+        "env:///?q", "env:///#f", "env:foo"}) {
+      Configuration conf = new Configuration(false);
+      conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "user:///," + path);
+      try {
+        CredentialProviderFactory.getProviders(conf);
+        fail("should throw for " + path);
+      } catch (IOException e) {
+        assertFalse("message echoes the URI: " + e.getMessage(),
+            e.getMessage().contains(path));
+      }
+    }
+  }
+
+  @Test
+  public void testEnvProviderSchemeIsCaseSensitive() throws Exception {
+    Configuration conf = new Configuration(false);
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "ENV:///");
+    try {
+      CredentialProviderFactory.getProviders(conf);
+      fail("should throw!");
+    } catch (IOException e) {
+      assertEquals("No CredentialProviderFactory for ENV:/// in " +
+          CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, e.getMessage());
+    }
   }
 }
