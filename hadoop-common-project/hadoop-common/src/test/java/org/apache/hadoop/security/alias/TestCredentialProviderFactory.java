@@ -45,7 +45,9 @@ import org.slf4j.LoggerFactory;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -403,6 +405,48 @@ public class TestCredentialProviderFactory {
           CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH + " at  env://",
           e.getMessage());
       assertTrue(e.getCause() instanceof URISyntaxException);
+    }
+  }
+
+  @Test
+  public void testEnvProviderFactoryAcceptsBothForms() throws Exception {
+    for (String path : new String[] {"env://", "env:///"}) {
+      Configuration conf = new Configuration(false);
+      conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, path);
+      List<CredentialProvider> providers = CredentialProviderFactory.getProviders(conf);
+      assertEquals(1, providers.size());
+      assertTrue(providers.get(0) instanceof EnvironmentVariableCredentialProvider);
+      assertEquals("env:///", providers.get(0).toString());
+      assertNull(providers.get(0).getCredentialEntry("no.such.ranger.env.var"));
+    }
+  }
+
+  @Test
+  public void testEnvProviderRejectsMalformedUri() {
+    for (String path : new String[] {"env://foo", "env:/", "env:///x",
+        "env:///?q", "env:///#f", "env:foo"}) {
+      Configuration conf = new Configuration(false);
+      conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "user:///," + path);
+      try {
+        CredentialProviderFactory.getProviders(conf);
+        fail("should throw for " + path);
+      } catch (IOException e) {
+        assertFalse("message echoes the URI: " + e.getMessage(),
+            e.getMessage().contains(path));
+      }
+    }
+  }
+
+  @Test
+  public void testEnvProviderSchemeIsCaseSensitive() throws Exception {
+    Configuration conf = new Configuration(false);
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, "ENV:///");
+    try {
+      CredentialProviderFactory.getProviders(conf);
+      fail("should throw!");
+    } catch (IOException e) {
+      assertEquals("No CredentialProviderFactory for ENV:/// in " +
+          CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, e.getMessage());
     }
   }
 }
