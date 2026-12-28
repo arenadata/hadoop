@@ -18,8 +18,12 @@
 package org.apache.hadoop.security.alias;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.junit.Test;
 
@@ -36,6 +40,9 @@ import static org.junit.Assert.assertTrue;
  * function standing in for the process environment.
  */
 public class TestEnvironmentVariableCredentialProvider {
+
+  private static final String DOTTED = "kyuubi.jdbc.password";
+  private static final String NORMALIZED = "KYUUBI_JDBC_PASSWORD";
 
   private static EnvironmentVariableCredentialProvider provider(
       Map<String, String> env) {
@@ -144,5 +151,211 @@ public class TestEnvironmentVariableCredentialProvider {
     assertFalse(p.needsPassword());
     p.flush();
     assertEquals("env:///", p.toString());
+  }
+
+  /**
+   * A source that records the names it is asked for, in order, and answers
+   * from the given map, so that the tests pin the sequence of lookups, not
+   * only the results.
+   */
+  private static final class RecordingSource implements Function<String, String> {
+    private final Map<String, String> values;
+    private final List<String> requested = new ArrayList<>();
+
+    RecordingSource(Map<String, String> values) {
+      this.values = values;
+    }
+
+    @Override
+    public String apply(String name) {
+      requested.add(name);
+      return values.get(name);
+    }
+  }
+
+  private static EnvironmentVariableCredentialProvider provider(
+      RecordingSource source, boolean normalizeAlias) {
+    return new EnvironmentVariableCredentialProvider(source, normalizeAlias);
+  }
+
+  @Test
+  public void testNormalizeDisabledByDefaultDoesNotReadCandidate() {
+    RecordingSource source = new RecordingSource(Map.of(NORMALIZED, "from-env"));
+    assertNull(provider(source, false).getCredentialEntry(DOTTED));
+    assertEquals(List.of(DOTTED), source.requested);
+    // the one-argument constructor must pin the same default
+    RecordingSource oneArgSource =
+        new RecordingSource(Map.of(NORMALIZED, "from-env"));
+    assertNull(new EnvironmentVariableCredentialProvider(oneArgSource)
+        .getCredentialEntry(DOTTED));
+    assertEquals(List.of(DOTTED), oneArgSource.requested);
+  }
+
+  @Test
+  public void testKnobOnReadsNormalizedVariableWhenExactMissing() {
+    RecordingSource source = new RecordingSource(Map.of(NORMALIZED, "from-env"));
+    CredentialProvider.CredentialEntry entry =
+        provider(source, true).getCredentialEntry(DOTTED);
+    assertNotNull(entry);
+    assertEquals(DOTTED, entry.getAlias());
+    assertArrayEquals("from-env".toCharArray(), entry.getCredential());
+    assertEquals(List.of(DOTTED, NORMALIZED), source.requested);
+  }
+
+  @Test
+  public void testKnobOnExactNameWins() {
+    Map<String, String> env = new HashMap<>();
+    env.put(DOTTED, "from-exact");
+    env.put(NORMALIZED, "from-normalized");
+    RecordingSource source = new RecordingSource(env);
+    CredentialProvider.CredentialEntry entry =
+        provider(source, true).getCredentialEntry(DOTTED);
+    assertNotNull(entry);
+    assertArrayEquals("from-exact".toCharArray(), entry.getCredential());
+    assertEquals(List.of(DOTTED), source.requested);
+  }
+
+  @Test
+  public void testKnobOnBlankExactValueFallsBackToCandidate() {
+    for (String blank : new String[] {"", " \t ", "\u00A0"}) {
+      Map<String, String> env = new HashMap<>();
+      env.put(DOTTED, blank);
+      env.put(NORMALIZED, "from-normalized");
+      RecordingSource source = new RecordingSource(env);
+      CredentialProvider.CredentialEntry entry =
+          provider(source, true).getCredentialEntry(DOTTED);
+      assertNotNull(entry);
+      assertArrayEquals("blank=\"" + blank + "\"",
+          "from-normalized".toCharArray(), entry.getCredential());
+      assertEquals("blank=\"" + blank + "\"",
+          List.of(DOTTED, NORMALIZED), source.requested);
+    }
+  }
+
+  @Test
+  public void testKnobOnBothBlankYieldsNullAfterTwoLookups() {
+    Map<String, String> env = new HashMap<>();
+    env.put(DOTTED, " ");
+    env.put(NORMALIZED, "\t");
+    RecordingSource source = new RecordingSource(env);
+    assertNull(provider(source, true).getCredentialEntry(DOTTED));
+    assertEquals(List.of(DOTTED, NORMALIZED), source.requested);
+  }
+
+  @Test
+  public void testKnobOnUnnormalizableAliasIsReadOnce() {
+    for (String alias : new String[] {"9db.password", "db/пароль"}) {
+      RecordingSource source = new RecordingSource(new HashMap<>());
+      assertNull(provider(source, true).getCredentialEntry(alias));
+      assertEquals(List.of(alias), source.requested);
+    }
+  }
+
+  @Test
+  public void testKnobOnAlreadyNormalizedAliasIsReadOnce() {
+    // the exact value is absent, so only the guard against a second read of
+    // the candidate, which equals the alias here, keeps the lookup singular
+    RecordingSource source = new RecordingSource(new HashMap<>());
+    assertNull(provider(source, true).getCredentialEntry(NORMALIZED));
+    assertEquals(List.of(NORMALIZED), source.requested);
+  }
+
+  @Test
+  public void testKnobOnAlreadyNormalizedAliasExactHitIsReadOnce() {
+    RecordingSource source = new RecordingSource(Map.of(NORMALIZED, "from-env"));
+    CredentialProvider.CredentialEntry entry =
+        provider(source, true).getCredentialEntry(NORMALIZED);
+    assertNotNull(entry);
+    assertArrayEquals("from-env".toCharArray(), entry.getCredential());
+    assertEquals(List.of(NORMALIZED), source.requested);
+  }
+
+  @Test
+  public void testAliasesDifferingOnlyInSeparatorsCollide() {
+    RecordingSource source = new RecordingSource(Map.of(NORMALIZED, "shared"));
+    EnvironmentVariableCredentialProvider p = provider(source, true);
+    assertArrayEquals("shared".toCharArray(),
+        p.getCredentialEntry("kyuubi.jdbc.password").getCredential());
+    assertArrayEquals("shared".toCharArray(),
+        p.getCredentialEntry("kyuubi_jdbc.password").getCredential());
+  }
+
+  @Test
+  public void testNormalizeAliasRules() {
+    assertEquals("KYUUBI_JDBC_PASSWORD",
+        EnvironmentVariableCredentialProvider.normalizeAlias(
+            "kyuubi.jdbc.password"));
+    assertEquals("KYUUBI_JDBC_PASSWORD",
+        EnvironmentVariableCredentialProvider.normalizeAlias(
+            "kyuubi-jdbc-password"));
+    assertEquals("A__B",
+        EnvironmentVariableCredentialProvider.normalizeAlias("a.-b"));
+    assertEquals("_DB",
+        EnvironmentVariableCredentialProvider.normalizeAlias("_db"));
+    assertNull(EnvironmentVariableCredentialProvider.normalizeAlias(
+        "9db.password"));
+    assertNull(EnvironmentVariableCredentialProvider.normalizeAlias(
+        "db/password"));
+    assertNull(EnvironmentVariableCredentialProvider.normalizeAlias(
+        "db.пароль"));
+    assertNull(EnvironmentVariableCredentialProvider.normalizeAlias(""));
+  }
+
+  @Test
+  public void testNormalizeAliasIgnoresDefaultLocale() {
+    Locale original = Locale.getDefault();
+    try {
+      Locale.setDefault(new Locale("tr", "TR"));
+      assertEquals("MI_PASS",
+          EnvironmentVariableCredentialProvider.normalizeAlias("mi.pass"));
+      assertEquals("ID",
+          EnvironmentVariableCredentialProvider.normalizeAlias("id"));
+      assertEquals("KYUUBI_JDBC_PASSWORD",
+          EnvironmentVariableCredentialProvider.normalizeAlias(
+              "kyuubi.jdbc.password"));
+    } finally {
+      Locale.setDefault(original);
+    }
+  }
+
+  /**
+   * The knob reaches the provider through its constructor; with the knob on
+   * and the exact name absent, the synthetic candidate value resolves the
+   * dotted alias. No real environment is involved. The factory wiring of the
+   * knob is covered end to end by
+   * {@code TestEnvironmentVariableCredentialProviderSpi}.
+   */
+  @Test
+  public void testKnobOnEnablesNormalization() {
+    RecordingSource source =
+        new RecordingSource(Map.of(NORMALIZED, "from-normalized"));
+    CredentialProvider.CredentialEntry entry =
+        provider(source, true).getCredentialEntry(DOTTED);
+    assertNotNull(entry);
+    assertEquals(DOTTED, entry.getAlias());
+    assertArrayEquals("from-normalized".toCharArray(), entry.getCredential());
+    assertEquals(List.of(DOTTED, NORMALIZED), source.requested);
+  }
+
+  /**
+   * With the knob explicitly off, and with the one-argument constructor, an
+   * exact synthetic entry wins and the normalised candidate is never read.
+   */
+  @Test
+  public void testKnobOffAndOneArgConstructorKeepExactNameOnly() {
+    Map<String, String> env = new HashMap<>();
+    env.put(DOTTED, "from-exact");
+    env.put(NORMALIZED, "from-normalized");
+    CredentialProvider.CredentialEntry entry =
+        provider(new RecordingSource(env), false).getCredentialEntry(DOTTED);
+    assertNotNull(entry);
+    assertArrayEquals("from-exact".toCharArray(), entry.getCredential());
+
+    RecordingSource oneArgSource = new RecordingSource(env);
+    entry = new EnvironmentVariableCredentialProvider(oneArgSource)
+        .getCredentialEntry(DOTTED);
+    assertNotNull(entry);
+    assertArrayEquals("from-exact".toCharArray(), entry.getCredential());
+    assertEquals(List.of(DOTTED), oneArgSource.requested);
   }
 }
