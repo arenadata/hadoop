@@ -27,6 +27,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import org.apache.hadoop.classification.InterfaceAudience;
 import org.apache.hadoop.classification.InterfaceStability;
@@ -111,12 +112,43 @@ public abstract class CredentialProviderFactory {
     return tokens;
   }
 
+  /**
+   * A provider path that consists of nothing but a scheme and the
+   * {@code ://} separator, e.g. {@code user://}, is not a valid URI;
+   * it is normalized by appending a trailing {@code /} before parsing.
+   */
+  private static final Pattern BARE_SCHEME_PATTERN =
+      Pattern.compile("[A-Za-z][A-Za-z0-9+.\\-]*://");
+
+  /**
+   * Parse a single credential provider path into a URI. If the path is a
+   * bare {@code scheme://}, which {@link URI} rejects, it is normalized
+   * to {@code scheme:///} and reparsed; the path is used as given, with
+   * no trimming or decoding. Any other syntax error is rethrown as-is.
+   *
+   * @param providerPath a single provider path from the credential
+   *                     provider path
+   * @return the parsed provider URI
+   * @throws URISyntaxException if the path is not a valid URI
+   */
+  public static URI parseProviderUri(String providerPath)
+      throws URISyntaxException {
+    try {
+      return new URI(providerPath);
+    } catch (URISyntaxException error) {
+      if (BARE_SCHEME_PATTERN.matcher(providerPath).matches()) {
+        return new URI(providerPath + "/");
+      }
+      throw error;
+    }
+  }
+
   public static List<CredentialProvider> getProviders(Configuration conf
                                                ) throws IOException {
     List<CredentialProvider> result = new ArrayList<>();
     for(String path: conf.getStringCollection(CREDENTIAL_PROVIDER_PATH)) {
       try {
-        URI uri = new URI(path);
+        URI uri = parseProviderUri(path);
         boolean found = false;
         // Iterate serviceLoader in a synchronized block since
         // serviceLoader iterator is not thread-safe.

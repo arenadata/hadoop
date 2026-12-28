@@ -153,7 +153,7 @@ public final class ProviderUtils {
     Path path = null;
     for (String provider: providers) {
       try {
-        URI providerUri = new URI(provider);
+        URI providerUri = CredentialProviderFactory.parseProviderUri(provider);
         Class<? extends FileSystem> clazz = null;
         try {
           path = unnestUri(providerUri);

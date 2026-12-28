@@ -87,7 +87,9 @@ A couple additional things to note about the provider path:
  support keystores provisioned within HDFS or other compatible filesystems.
  A third provider type is the `user` type.
   This provider can manage credentials stored within the Credentials
- file for a process.
+ file for a process. A path entry written as a bare `scheme://` is read as
+ `scheme:///`, so `user://` is accepted just like `user:///`, while any
+ other malformed entry still fails with `Bad configuration`.
 2. The path configuration accepts a comma separated path of providers or
  credential stores. The [Configuration.getPassword](../../api/org/apache/hadoop/conf/Configuration.html#getPassword-java.lang.String-) method will query each of the providers, in order until it resolves the alias or exhausts the list.
  Depending on the runtime needs for credentials, we may need to configure
